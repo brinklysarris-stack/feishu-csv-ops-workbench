@@ -24,3 +24,7 @@
 ```bash
 node verify.mjs
 ```
+
+## 开源协议
+
+[MIT License](LICENSE)
