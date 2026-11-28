@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>飞书表格清洗去重 & 询盘邮件结构化提取工作台（离线零依赖版）</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --panel: #111b2e;
+    --panel2: #17243d;
+    --border: #253657;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent2: #818cf8;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --err: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1220px; margin: 0 auto; padding: 20px; }
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+    padding: 18px 22px; background: linear-gradient(135deg, #0f172a, #1e293b);
+    border: 1px solid var(--border); border-radius: 14px; margin-bottom: 18px;
+  }
+  header h1 { margin: 0; font-size: 20px; color: #f8fafc; }
+  header p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .pill {
+    display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: rgba(56, 189, 248, 0.14); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.35);
+  }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .tab-btn {
+    padding: 10px 18px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--muted); cursor: pointer; font-size: 14px; font-weight: 600;
+  }
+  .tab-btn.active { background: var(--accent); color: #082f49; border-color: var(--accent); }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .hidden { display: none; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--panel2); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+  .stat .k { font-size: 12px; color: var(--muted); }
+  .stat .v { font-size: 26px; font-weight: 700; color: #f8fafc; margin-top: 4px; }
+  .dropzone {
+    border: 2px dashed #334155; border-radius: 12px; padding: 22px; text-align: center;
+    background: rgba(15, 23, 42, 0.65); cursor: pointer; transition: border-color .2s;
+  }
+  .dropzone.drag { border-color: var(--accent); background: rgba(56, 189, 248, 0.08); }
+  textarea {
+    width: 100%; min-height: 150px; background: #09101d; color: var(--text);
+    border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; resize: vertical;
+  }
+  label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+  select, input[type="text"] {
+    width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: #09101d; color: var(--text); font-size: 13px;
+  }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+  button.btn {
+    padding: 9px 16px; border-radius: 9px; border: none; cursor: pointer; font-size: 13px; font-weight: 600;
+    background: var(--accent); color: #082f49;
+  }
+  button.btn.sec { background: var(--panel2); color: var(--text); border: 1px solid var(--border); }
+  button.btn.ok { background: var(--ok); color: #064e3b; }
+  .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); cursor: pointer; margin: 0; }
+  .table-wrap { overflow-x: auto; max-height: 380px; border: 1px solid var(--border); border-radius: 10px; margin-top: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid #1e293b; text-align: left; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  th { background: #162238; position: sticky; top: 0; color: var(--accent); z-index: 1; }
+  tr.dup-row td { background: rgba(248, 113, 113, 0.08); color: #fca5a5; }
+  .msg { font-size: 13px; color: var(--ok); margin-left: 8px; }
+  .svg-box { background: #09101d; border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>飞书多维表格清洗去重 &amp; 客户询盘邮件提取工作台</h1>
+      <p>100% 浏览器本地离线运行 · 无需配置扣子工作流 / 飞书 API Token · 不上传任何业务数据</p>
+    </div>
+    <div>
+      <span class="pill">零依赖单文件 · UTF-8 BOM 一键导出</span>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="csv">1. CSV / 表格清洗与去重</button>
+    <button class="tab-btn" data-tab="eml">2. 询盘邮件结构化提取</button>
+    <button class="tab-btn" data-tab="dash">3. 清洗看板与飞书导入指引</button>
+  </div>
+
+  <!-- TAB 1: CSV -->
+  <section id="tab-csv" class="tab-pane">
+    <div class="panel">
+      <div class="grid2">
+        <div>
+          <label>拖入或选择导出的飞书/Excel CSV 文件</label>
+          <div id="csv-drop" class="dropzone">
+            <div style="font-weight:600;color:#f8fafc;">点击选择 CSV / TSV 文件，或拖拽到此区域</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:4px;">支持 UTF-8 / 带引号换行字段 / 逗号或制表符自动识别</div>
+            <input id="csv-file" type="file" accept=".csv,.tsv,.txt" style="display:none" />
+          </div>
+          <div class="controls">
+            <button class="btn sec" id="btn-load-sample-csv">加载示例脏数据（含重复/格式错乱）</button>
+          </div>
+        </div>
+        <div>
+          <label>或直接粘贴表格文本（支持 Excel 复制的制表符数据）</label>
+          <textarea id="csv-input" placeholder="姓名,邮箱,手机号,公司,询盘日期,意向产品&#10;张三,ZhangSan@Example.COM, +86 138-0013-8000 ,深圳XX科技,2026/11/25,便携储能电源"></textarea>
+        </div>
+      </div>
+
+      <div class="grid2" style="margin-top:14px;">
+        <div>
+          <label>去重主键列（留空则自动识别 邮箱/手机号/第一列）</label>
+          <select id="dedup-col"><option value="__auto__">自动识别（优先 邮箱 / 手机号 / 姓名）</option></select>
+        </div>
+        <div>
+          <label>重复行合并策略</label>
+          <select id="dedup-strategy">
+            <option value="richest">保留非空字段最全的一条（推荐）</option>
+            <option value="first">保留最先出现的一条</option>
+            <option value="last">保留最后出现的一条（最新记录）</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="controls">
+        <label class="chk"><input type="checkbox" id="opt-trim" checked /> 清理首尾与多余空格</label>
+        <label class="chk"><input type="checkbox" id="opt-phone" checked /> 标准化手机号（去+86/横线）</label>
+        <label class="chk"><input type="checkbox" id="opt-email" checked /> 邮箱统一小写</label>
+        <label class="chk"><input type="checkbox" id="opt-date" checked /> 日期统一 YYYY-MM-DD</label>
+        <button class="btn" id="btn-run-csv">执行清洗与去重</button>
+        <button class="btn ok" id="btn-export-csv">导出飞书专用 UTF-8 BOM CSV</button>
+        <span id="csv-status" class="msg"></span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="grid4" id="csv-stats">
+        <div class="stat"><div class="k">原始有效行数</div><div class="v" id="st-total">0</div></div>
+        <div class="stat"><div class="k">去重后保留</div><div class="v" id="st-clean" style="color:var(--ok);">0</div></div>
+        <div class="stat"><div class="k">剔除重复行</div><div class="v" id="st-dups" style="color:var(--warn);">0</div></div>
+        <div class="stat"><div class="k">清洗修正常数</div><div class="v" id="st-fixed" style="color:var(--accent);">0</div></div>
+      </div>
+      <label>去重后结果预览（前 100 行）</label>
+      <div class="table-wrap" id="csv-preview"></div>
+      <label style="margin-top:14px;">被剔除的重复记录审计列表（防止误删核对）</label>
+      <div class="table-wrap" id="csv-dups-preview"></div>
+    </div>
+  </section>
+
+  <!-- TAB 2: EML -->
+  <section id="tab-eml" class="tab-pane hidden">
+    <div class="panel">
+      <div class="grid2">
+        <div>
+          <label>批量拖入 .eml 邮件文件（支持多选）</label>
+          <div id="eml-drop" class="dropzone">
+            <div style="font-weight:600;color:#f8fafc;">拖入 1 个或多个 .eml 文件</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:4px;">本地解析 From / Subject / Date / 正文询盘信息</div>
+            <input id="eml-file" type="file" accept=".eml,.txt" multiple style="display:none" />
+          </div>
+          <div class="controls">
+            <button class="btn sec" id="btn-load-sample-eml">加载外贸询盘邮件示例（3封含重复客户）</button>
+          </div>
+        </div>
+        <div>
+          <label>或粘贴多封客户询盘邮件文本（用 === 分隔不同邮件）</label>
+          <textarea id="eml-input" placeholder="From: John Miller <john@acme-auto.com>&#10;Subject: Quote for 500 pcs LED Headlight H11&#10;Date: 2026-11-27&#10;&#10;Hi, we need 500 units to Los Angeles, USA..."></textarea>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="btn" id="btn-run-eml">提取询盘并按发件人去重</button>
+        <button class="btn ok" id="btn-export-eml">导出线索表 CSV（可直接导入飞书）</button>
+        <span id="eml-status" class="msg"></span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <label>结构化客户询盘线索表</label>
+      <div class="table-wrap" id="eml-preview"></div>
+    </div>
+  </section>
+
+  <!-- TAB 3: DASHBOARD -->
+  <section id="tab-dash" class="tab-pane hidden">
+    <div class="panel">
+      <h3 style="margin-top:0;">实时数据质量与线索分布看板（内联 SVG · 零外链）</h3>
+      <div class="grid2">
+        <div class="svg-box">
+          <div style="font-size:13px;color:var(--muted);margin-bottom:8px;">清洗前后记录对比</div>
+          <svg id="svg-bar" viewBox="0 0 460 220" width="100%" height="220"></svg>
+        </div>
+        <div class="svg-box">
+          <div style="font-size:13px;color:var(--muted);margin-bottom:8px;">字段完整度 &amp; 高意向占比</div>
+          <svg id="svg-ring" viewBox="0 0 460 220" width="100%" height="220"></svg>
+        </div>
+      </div>
+      <div style="margin-top:16px;padding:14px;background:var(--panel2);border-radius:10px;border:1px solid var(--border);font-size:13px;">
+        <strong>飞书多维表格零报错导入 3 步法（彻底替代易断流的低代码同步）：</strong><br/>
+        1. 在本工具完成 CSV / EML 清洗去重后，点击「导出飞书专用 UTF-8 BOM CSV」；<br/>
+        2. 打开飞书多维表格 → 右上角「···」→「导入」→ 选择导出的 CSV（如需合并到现有表，勾选按邮箱/手机号「更新已有记录」）；<br/>
+        3. 在飞书多维表格新建「仪表盘」视图，直接引用刚同步的干净字段即可生成动态看板，不再受 `data: null` 或 `wiki_token` 接口报错困扰。
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const OpsCore = {
+    detectDelimiter(text) {
+      const firstLine = (text.split(/\r?\n/)[0] || "");
+      const counts = [
+        [",", (firstLine.match(/,/g) || []).length],
+        ["\t", (firstLine.match(/\t/g) || []).length],
+        [";", (firstLine.match(/;/g) || []).length],
+      ].sort((a, b) => b[1] - a[1]);
+      return counts[0][1] > 0 ? counts[0][0] : ",";
+    },
+
+    parseDelimited(text, delimiter) {
+      const cleanText = String(text || "").replace(/^\uFEFF/, "").trim();
+      if (!cleanText) return { headers: [], rows: [] };
+      const delim = delimiter || OpsCore.detectDelimiter(cleanText);
+      const matrix = [];
+      let row = [];
+      let cur = "";
+      let inQuotes = false;
+      for (let i = 0; i < cleanText.length; i++) {
+        const ch = cleanText[i];
+        const next = cleanText[i + 1];
+        if (inQuotes) {
+          if (ch === '"' && next === '"') {
+            cur += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            cur += ch;
+          }
+        } else {
+          if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === delim) {
+            row.push(cur);
+            cur = "";
+          } else if (ch === "\r" && next === "\n") {
+            row.push(cur);
+            matrix.push(row);
+            row = [];
+            cur = "";
+            i++;
+          } else if (ch === "\n" || ch === "\r") {
+            row.push(cur);
+            matrix.push(row);
+            row = [];
+            cur = "";
+          } else {
+            cur += ch;
+          }
+        }
+      }
+      if (cur.length > 0 || row.length > 0) {
+        row.push(cur);
+        matrix.push(row);
+      }
+      const nonEmpty = matrix.filter((r) => r.some((c) => String(c).trim() !== ""));
+      if (nonEmpty.length === 0) return { headers: [], rows: [] };
+      const headers = nonEmpty[0].map((h, idx) => String(h).trim() || `Column_${idx + 1}`);
+      const rows = nonEmpty.slice(1).map((r) => {
+        const obj = {};
+        headers.forEach((h, idx) => {
+          obj[h] = r[idx] !== undefined ? String(r[idx]) : "";
+        });
+        return obj;
+      });
+      return { headers, rows };
+    },
+
+    normalizePhone(val) {
+      const s = String(val || "").trim();
+      if (!s) return "";
+      let digits = s.replace(/[\s\-().]/g, "");
+      if (digits.startsWith("+86")) digits = digits.slice(3);
+      else if (digits.startsWith("0086")) digits = digits.slice(4);
+      else if (digits.startsWith("86") && digits.length === 13) digits = digits.slice(2);
+      return /^1[3-9]\d{9}$/.test(digits) ? digits : s.replace(/\s+/g, " ").trim();
+    },
+
+    normalizeDate(val) {
+      const s = String(val || "").trim();
+      const m = s.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?:\s.*)?$/);
+      if (!m) return s;
+      return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+    },
+
+    cleanAndDedup(headers, rows, opts = {}) {
+      const {
+        dedupKey = "__auto__",
+        strategy = "richest",
+        trimSpaces = true,
+        normPhone = true,
+        normEmail = true,
+        normDate = true,
+      } = opts;
+
+      let keyCol = dedupKey;
+      if (!keyCol || keyCol === "__auto__") {
+        keyCol =
+          headers.find((h) => /邮箱|email|mail/i.test(h)) ||
+          headers.find((h) => /手机|电话|phone|mobile|tel/i.test(h)) ||
+          headers[0];
+      }
+
+      let fixedCount = 0;
+      const cleaned = rows.map((orig) => {
+        const next = {};
+        for (const h of headers) {
+          let v = orig[h] ?? "";
+          const before = v;
+          if (trimSpaces) v = v.replace(/\u3000/g, " ").replace(/\s+/g, " ").trim();
+          if (normEmail && (/邮箱|email|mail/i.test(h) || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))) {
+            v = v.toLowerCase();
+          }
+          if (normPhone && (/手机|电话|phone|mobile|tel/i.test(h) || /^\+?86[\s-]?\d/.test(v))) {
+            v = OpsCore.normalizePhone(v);
+          }
+          if (normDate && (/日期|时间|date|time/i.test(h) || /^\d{4}[\/.]\d{1,2}[\/.]\d{1,2}/.test(v))) {
+            v = OpsCore.normalizeDate(v);
+          }
+          if (v !== before) fixedCount++;
+          next[h] = v;
+        }
+        return next;
+      });
+
+      const scoreRow = (r) => headers.reduce((acc, h) => acc + (String(r[h] || "").trim() ? 1 : 0), 0);
+      const map = new Map();
+      const duplicates = [];
+
+      for (const r of cleaned) {
+        const rawKey = String(r[keyCol] || "").trim().toLowerCase();
+        if (!rawKey) {
+          map.set(`__empty_${map.size}_${Math.random()}`, r);
+          continue;
+        }
+        if (!map.has(rawKey)) {
+          map.set(rawKey, r);
+        } else {
+          const prev = map.get(rawKey);
+          if (strategy === "last") {
+            duplicates.push(prev);
+            map.set(rawKey, r);
+          } else if (strategy === "richest" && scoreRow(r) > scoreRow(prev)) {
+            duplicates.push(prev);
+            map.set(rawKey, r);
+          } else {
+            duplicates.push(r);
+          }
+        }
+      }
+
+      return {
+        keyCol,
+        total: rows.length,
+        cleanRows: Array.from(map.values()),
+        duplicates,
+        fixedCount,
+      };
+    },
+
+    parseInquiries(rawText) {
+      const blocks = String(rawText || "")
+        .split(/\n={3,}\n/)
+        .map((b) => b.trim())
+        .filter(Boolean);
+      const parsed = blocks.map((blk) => {
+        const fromMatch = blk.match(/^From:\s*(.+)$/im);
+        const subjMatch = blk.match(/^Subject:\s*(.+)$/im);
+        const dateMatch = blk.match(/^Date:\s*(.+)$/im);
+        const emailMatch = (fromMatch ? fromMatch[1] : blk).match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+        const email = emailMatch ? emailMatch[0].toLowerCase() : "";
+        let contact = "";
+        if (fromMatch) {
+          contact = fromMatch[1].replace(/<[^>]+>/g, "").replace(/["']/g, "").trim();
+          if (contact === email) contact = email.split("@")[0];
+        }
+        const qtyMatch = blk.match(/\b(\d{1,6})\s*(?:pcs|pieces|units|sets|台|套|件)\b/i);
+        const budgetMatch = blk.match(/(?:\$|USD|RMB|¥)\s*[\d,]+(?:\.\d+)?/i);
+        const countryMatch = blk.match(/\b(USA|US|United States|UK|Germany|Canada|Australia|France|Japan|Singapore)\b/i);
+        const subject = subjMatch ? subjMatch[1].trim() : blk.split(/\r?\n/)[0].slice(0, 80);
+        const date = dateMatch ? OpsCore.normalizeDate(dateMatch[1].trim().slice(0, 10)) : "";
+        const urgency = /urgent|asap|quote|rfq|sample|加急|报价/i.test(blk) ? "高意向" : "普通";
+        return {
+          "客户邮箱": email,
+          "联系人": contact || "待补充",
+          "主题/意向产品": subject,
+          "数量": qtyMatch ? `${qtyMatch[1]} ${qtyMatch[0].replace(qtyMatch[1], "").trim()}` : "",
+          "预算线索": budgetMatch ? budgetMatch[0] : "",
+          "国家/地区": countryMatch ? countryMatch[1] : "",
+          "来信日期": date,
+          "意向分级": urgency,
+          "来信次数": "1",
+        };
+      });
+
+      const byEmail = new Map();
+      for (const item of parsed) {
+        const k = item["客户邮箱"] || `__no_mail_${byEmail.size}`;
+        if (!byEmail.has(k)) {
+          byEmail.set(k, item);
+        } else {
+          const prev = byEmail.get(k);
+          prev["来信次数"] = String(Number(prev["来信次数"]) + 1);
+          for (const field of ["联系人", "数量", "预算线索", "国家/地区", "来信日期"]) {
+            if (!prev[field] && item[field]) prev[field] = item[field];
+          }
+          if (item["意向分级"] === "高意向") prev["意向分级"] = "高意向";
+        }
+      }
+      return Array.from(byEmail.values());
+    },
+
+    toCsv(headers, rows) {
+      const esc = (v) => {
+        const s = String(v ?? "");
+        return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const lines = [headers.map(esc).join(",")];
+      for (const r of rows) lines.push(headers.map((h) => esc(r[h])).join(","));
+      return "\uFEFF" + lines.join("\r\n");
+    },
+  };
+
+  if (typeof window === "undefined") {
+    globalThis.__FEISHU_OPS_CORE__ = OpsCore;
+    return;
+  }
+
+  let state = { headers: [], cleanRows: [], duplicates: [], total: 0, fixedCount: 0, emlRows: [] };
+  const $ = (id) => document.getElementById(id);
+
+  function renderTable(el, headers, rows, isDup = false) {
+    if (!rows.length || !headers.length) {
+      el.innerHTML = `<div style="padding:14px;color:var(--muted);font-size:13px;">暂无数据</div>`;
+      return;
+    }
+    const escHtml = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const ths = headers.map((h) => `<th>${escHtml(h)}</th>`).join("");
+    const trs = rows.slice(0, 100).map((r) => `<tr class="${isDup ? "dup-row" : ""}">${headers.map((h) => `<td title="${escHtml(r[h])}">${escHtml(r[h])}</td>`).join("")}</tr>`).join("");
+    el.innerHTML = `<table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
+  }
+
+  function renderDashboard() {
+    const bar = $("svg-bar");
+    const ring = $("svg-ring");
+    const total = Math.max(1, state.total || state.emlRows.length);
+    const clean = state.cleanRows.length || state.emlRows.length;
+    const dups = state.duplicates.length;
+    const w1 = Math.round((total / total) * 260);
+    const w2 = Math.round((clean / total) * 260);
+    const w3 = Math.round((dups / total) * 260);
+    bar.innerHTML = `
+      <text x="16" y="38" fill="#94a3b8" font-size="13">原始记录 (${state.total || state.emlRows.length})</text>
+      <rect x="150" y="22" width="${w1}" height="24" rx="6" fill="#38bdf8"/>
+      <text x="16" y="92" fill="#94a3b8" font-size="13">去重保留 (${clean})</text>
+      <rect x="150" y="76" width="${w2}" height="24" rx="6" fill="#34d399"/>
+      <text x="16" y="146" fill="#94a3b8" font-size="13">剔除重复 (${dups})</text>
+      <rect x="150" y="130" width="${Math.max(4, w3)}" height="24" rx="6" fill="#fbbf24"/>
+      <text x="16" y="196" fill="#64748b" font-size="12">字段格式修正次数：${state.fixedCount}</text>
+    `;
+    const pct = total ? Math.round((clean / total) * 100) : 0;
+    const r = 56;
+    const c = 2 * Math.PI * r;
+    const dash = ((pct / 100) * c).toFixed(1);
+    ring.innerHTML = `
+      <circle cx="110" cy="110" r="${r}" fill="none" stroke="#1e293b" stroke-width="16"/>
+      <circle cx="110" cy="110" r="${r}" fill="none" stroke="#34d399" stroke-width="16" stroke-dasharray="${dash} ${c.toFixed(1)}" transform="rotate(-90 110 110)"/>
+      <text x="110" y="116" text-anchor="middle" fill="#f8fafc" font-size="22" font-weight="700">${pct}%</text>
+      <text x="200" y="95" fill="#e2e8f0" font-size="15" font-weight="600">有效线索留存率</text>
+      <text x="200" y="125" fill="#94a3b8" font-size="13">高意向询盘：${state.emlRows.filter((x) => x["意向分级"] === "高意向").length} 条</text>
+    `;
+  }
+
+  function downloadCsv(filename, csvStr) {
+    const blob = new Blob([csvStr], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll(".tab-btn").forEach((x) => x.classList.remove("active"));
+      document.querySelectorAll(".tab-pane").forEach((x) => x.classList.add("hidden"));
+      b.classList.add("active");
+      $("tab-" + b.dataset.tab).classList.remove("hidden");
+      if (b.dataset.tab === "dash") renderDashboard();
+    });
+  });
+
+  function syncColSelector(headers) {
+    const sel = $("dedup-col");
+    const cur = sel.value;
+    sel.innerHTML = `<option value="__auto__">自动识别（优先 邮箱 / 手机号 / 姓名）</option>` + headers.map((h) => `<option value="${h}">${h}</option>`).join("");
+    if (headers.includes(cur)) sel.value = cur;
+  }
+
+  function runCsv() {
+    const parsed = OpsCore.parseDelimited($("csv-input").value);
+    if (!parsed.headers.length) {
+      $("csv-status").textContent = "请先粘贴或导入表格数据";
+      return;
+    }
+    syncColSelector(parsed.headers);
+    const res = OpsCore.cleanAndDedup(parsed.headers, parsed.rows, {
+      dedupKey: $("dedup-col").value,
+      strategy: $("dedup-strategy").value,
+      trimSpaces: $("opt-trim").checked,
+      normPhone: $("opt-phone").checked,
+      normEmail: $("opt-email").checked,
+      normDate: $("opt-date").checked,
+    });
+    state.headers = parsed.headers;
+    state.cleanRows = res.cleanRows;
+    state.duplicates = res.duplicates;
+    state.total = res.total;
+    state.fixedCount = res.fixedCount;
+    $("st-total").textContent = res.total;
+    $("st-clean").textContent = res.cleanRows.length;
+    $("st-dups").textContent = res.duplicates.length;
+    $("st-fixed").textContent = res.fixedCount;
+    $("csv-status").textContent = `已完成（主键列：${res.keyCol}）`;
+    renderTable($("csv-preview"), parsed.headers, res.cleanRows, false);
+    renderTable($("csv-dups-preview"), parsed.headers, res.duplicates, true);
+  }
+
+  $("btn-run-csv").addEventListener("click", runCsv);
+  $("btn-export-csv").addEventListener("click", () => {
+    if (!state.cleanRows.length) runCsv();
+    if (!state.cleanRows.length) return;
+    downloadCsv("feishu_clean_dedup.csv", OpsCore.toCsv(state.headers, state.cleanRows));
+  });
+
+  $("btn-load-sample-csv").addEventListener("click", () => {
+    $("csv-input").value = [
+      "姓名,邮箱,手机号,公司,询盘日期,意向产品",
+      " 张三 ,ZHANGSAN@Acme.COM,+86 138-0013-8000,深圳智造科技,2026/11/25,便携储能电源",
+      "张三,zhangsan@acme.com,13800138000,,2026-11-24,",
+      "李四 ,lisi@nova-auto.io, 139 2222 3333 ,广州汽配贸易,2026/11/26,LED 大灯",
+      "王五,wangwu@ergo.de,008613711112222,Berlin Ergo GmbH,2026/11/27,人体工学椅",
+      "李四（重复）,lisi@nova-auto.io,13922223333,广州汽配贸易有限公司,2026/11/27,LED 大灯 H11",
+    ].join("\n");
+    runCsv();
+  });
+
+  $("csv-drop").addEventListener("click", () => $("csv-file").click());
+  $("csv-file").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (f) {
+      $("csv-input").value = await f.text();
+      runCsv();
+    }
+  });
+
+  function runEml() {
+    const rows = OpsCore.parseInquiries($("eml-input").value);
+    state.emlRows = rows;
+    const headers = ["客户邮箱", "联系人", "主题/意向产品", "数量", "预算线索", "国家/地区", "来信日期", "意向分级", "来信次数"];
+    renderTable($("eml-preview"), headers, rows, false);
+    $("eml-status").textContent = `已结构化提取 ${rows.length} 条去重客户询盘`;
+  }
+
+  $("btn-run-eml").addEventListener("click", runEml);
+  $("btn-export-eml").addEventListener("click", () => {
+    if (!state.emlRows.length) runEml();
+    if (!state.emlRows.length) return;
+    const headers = ["客户邮箱", "联系人", "主题/意向产品", "数量", "预算线索", "国家/地区", "来信日期", "意向分级", "来信次数"];
+    downloadCsv("feishu_inquiries_clean.csv", OpsCore.toCsv(headers, state.emlRows));
+  });
+
+  $("btn-load-sample-eml").addEventListener("click", () => {
+    $("eml-input").value = [
+      "From: John Miller <John@Acme-Auto.com>",
+      "Subject: Urgent Quote for 500 pcs LED Headlight H11",
+      "Date: 2026-11-26",
+      "Hi team, we need 500 pcs shipped to USA. Budget around $6,500.",
+      "===",
+      "From: Elena Weber <elena@berlin-ergo.de>",
+      "Subject: Sample order for 80 sets Ergonomic Office Chair",
+      "Date: 2026-11-27",
+      "Looking for OEM chair in Germany, target budget $4,800.",
+      "===",
+      "From: John Miller <john@acme-auto.com>",
+      "Subject: Follow-up on H11 LED sample",
+      "Date: 2026-11-27",
+      "Please send quotation ASAP.",
+    ].join("\n");
+    runEml();
+  });
+
+  $("eml-drop").addEventListener("click", () => $("eml-file").click());
+  $("eml-file").addEventListener("change", async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    const texts = await Promise.all(files.map((f) => f.text()));
+    $("eml-input").value = texts.join("\n===\n");
+    runEml();
+  });
+})();
+</script>
+</body>
+</html>
