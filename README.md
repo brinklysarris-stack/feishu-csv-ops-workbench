@@ -1,7 +1,26 @@
-# Feishu CSV Ops & Inquiry Workbench (Offline Zero-Dependency)
+# 飞书多维表格清洗去重 & 询盘邮件提取工作台（零依赖离线版）
 
-100% browser-local utility for cleaning/deduplicating CSV/Excel tables and parsing buyer inquiry emails (`.eml` / text) into Feishu Bitable-ready UTF-8 BOM CSV.
+在线直接使用（100% 浏览器本地处理，不上传任何业务数据）：
+👉 **https://brinklysarris-stack.github.io/feishu-csv-ops-workbench/**
 
-- **Live Interactive Demo**: <https://brinklysarris-stack.github.io/feishu-csv-ops-workbench/>
-- **Afdian Storefront (24h Custom Scripts & OA/CRO Packs)**: <https://afdian.com/a/daringotter>
-- **Contact**: <mailto:brinklysarris@gmail.com>
+更多零依赖企业工具与商业定制包（OA 门户隔离组件 / Shopify 英文 CRO 模板 / 链上离线解码）：
+👉 **https://brinklysarris-stack.github.io/**
+
+## 核心功能
+
+1. **多格式表格清洗与去重（CSV / TSV / Excel 粘贴）**
+   - 原生 RFC-4180 状态机解析：正确处理带引号换行字段、逗号分隔与制表符粘贴；
+   - 一键标准化：去首尾/多余空格、手机号去除 `+86` 与横线、邮箱统一小写、日期统一 `YYYY-MM-DD`；
+   - 智能主键去重：支持按邮箱/手机号/自定义列合并去重（保留字段最全 / 最先 / 最新记录）。
+2. **原始 `.eml` 客户询盘邮件结构化提取**
+   - 支持直接拖入多封 `.eml` 邮件或粘贴原始邮件文本；
+   - 自动抽取客户邮箱、联系人、意向产品/数量、预算线索、国家/地区、来信日期，并按客户邮箱自动去重与标记意向分级。
+3. **内置清洗看板与 UTF-8 BOM 一键导出**
+   - 纯内联 SVG 柱状统计看板；
+   - 导出带 UTF-8 BOM 的 CSV 文件，直接导入飞书多维表格 / Excel 零乱码。
+
+## 本地验证
+
+```bash
+node verify.mjs
+```
